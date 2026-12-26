@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>я тебя люблю</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #050507;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+    }
+    .code-bar {
+      position: fixed;
+      left: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      width: min(94vw, 520px);
+      background: rgba(16, 17, 24, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 14px;
+      padding: 10px 12px;
+      color: #a6accd;
+      font: 500 12px/1.4 "Consolas", "DejaVu Sans Mono", monospace;
+      pointer-events: none;
+    }
+    .code-bar .hdr {
+      display: flex;
+      justify-content: space-between;
+      color: #e4e8ff;
+      margin-bottom: 5px;
+      font-size: 11px;
+    }
+    .code-window {
+      height: 54px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .code-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 18px;
+      height: 18px;
+    }
+    .kw { color: #c792ea; }
+    .fn { color: #82aaff; }
+    .str { color: #c3e88d; }
+    .cm { color: #546e7a; }
+    .err {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      color: #ff8a80;
+      font: 12px/1.4 monospace;
+      pointer-events: none;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="err" id="errBox"></div>
+  <div class="code-bar">
+    <div class="hdr"><span>bloom.py — main()</span><span>×</span></div>
+    <div class="code-window" id="codeLog"></div>
+  </div>
+  <script>
+    const errBox = document.getElementById("errBox");
+    window.addEventListener("error", (e) => {
+      errBox.textContent = "Ошибка: " + (e.message || "unknown");
+    });
+
+    const CODE_SPEED_MS = 260;
+    const codeLog = document.getElementById("codeLog");
+    const CODE_LINES = [
+      '<span class="kw">from</span> math <span class="kw">import</span> sin, cos, pi',
+      'PHRASE = <span class="str">"я тебя люблю"</span>',
+      '<span class="kw">def</span> <span class="fn">rose_petal</span>(layer, idx, u, v):',
+      '    r = lerp(r0, r1, ease(u))',
+      '<span class="kw">def</span> <span class="fn">rose_color</span>(light):',
+      '    <span class="kw">return</span> rgb(mix(<span class="str">105</span>, <span class="str">255</span>, k), g, b)',
+      '<span class="kw">def</span> <span class="fn">heart_point</span>(i, n):',
+      '    hx = <span class="str">16</span> * sin(t) ** <span class="str">3</span>',
+      '<span class="kw">def</span> <span class="fn">glyph_letter_k</span>(cells):',
+      '    <span class="cm"># буква К собирается из символов кода</span>'
+    ];
+
+    let lineIdx = 0;
+    const activeLines = [];
+    function pushCodeLine() {
+      activeLines.push(CODE_LINES[lineIdx % CODE_LINES.length]);
+      if (activeLines.length > 3) activeLines.shift();
+      lineIdx++;
+      codeLog.innerHTML = activeLines
+        .map((html) => `<div class="code-line">${html}</div>`)
+        .join("");
+    }
+    pushCodeLine();
+    pushCodeLine();
+    setInterval(pushCodeLine, CODE_SPEED_MS);
+
+    const PHRASE = "я тебя люблю";
+    const CODE_GLYPHS = ["0", "1", "{", "}", "<", ">", "/", ";", "=", "*", "#", "K", "()"];
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+
+    const glowCanvas = document.createElement("canvas");
+    const glowCtx = glowCanvas.getContext("2d");
+
+    const CYCLE = 18.0;
+    const MORPH_START = 9.5;
+    const MORPH_END = 14.5;
+
+    let W = 0, H = 0, dpr = 1;
+    const t0 = performance.now();
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth || 390;
+      H = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 844;
+      canvas.width = Math.max(1, Math.floor(W * dpr));
+      canvas.height = Math.max(1, Math.floor(H * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      glowCanvas.width = Math.max(1, Math.floor(W * 0.25));
+      glowCanvas.height = Math.max(1, Math.floor(H * 0.25));
+    }
+    window.addEventListener("resize", resize);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+    resize();
+
+    const clamp01 = (x) => Math.max(0, Math.min(1, x));
+    const mix = (a, b, t) => a + (b - a) * t;
+    const easeOutCubic = (x) => 1 - Math.pow(1 - clamp01(x), 3);
+    const easeInOutCubic = (x) => {
+      const t = clamp01(x);
+      return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    };
+
+    function roseColor(light) {
+      const k = clamp01(light);
+      const hi = Math.pow(clamp01((k - 0.52) / 0.48), 1.45);
+      const mid = clamp01(k * 1.25);
+      const r = Math.round(mix(105, 255, Math.min(1, mid * 0.9 + hi * 0.25)));
+      const g = Math.round(mix(10, 228, hi));
+      const b = Math.round(mix(52, 240, hi));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function heartPoint(i, n, cx, cy, scale) {
+      const ang = (i / Math.max(1, n)) * Math.PI * 2 * 13.0;
+      const shell = Math.pow((i % 100) / 100, 0.45);
+      const r = 0.22 + 0.78 * shell;
+      const hx = 16 * Math.pow(Math.sin(ang), 3);
+      const hy = -(13 * Math.cos(ang) - 5 * Math.cos(2 * ang) - 2 * Math.cos(3 * ang) - Math.cos(4 * ang));
+      return {
+        x: cx + hx * scale * r,
+        y: cy + (hy + 1.5) * scale * r,
+        light: clamp01(0.35 + 0.65 * r + 0.15 * (1 - Math.abs(hx) / 16))
+      };
+    }
+
+    function buildCodeLetterKPoints(cx, cy, size) {
+      const pts = [];
+      const h = size * 0.24;
+      const w = size * 0.16;
+      const yOff = size * 0.025;
+      const step = Math.max(8, size * 0.024);
+
+      for (let y = -h * 0.5; y <= h * 0.5; y += step) {
+        pts.push({
+          x: cx - w * 0.45,
+          y: cy + y + yOff,
+          glyph: CODE_GLYPHS[pts.length % CODE_GLYPHS.length]
+        });
+        if (Math.abs(y) < h * 0.44) {
+          pts.push({
+            x: cx - w * 0.30,
+            y: cy + y + yOff,
+            glyph: CODE_GLYPHS[(pts.length + 3) % CODE_GLYPHS.length]
+          });
+        }
+      }
+
+      const steps = 10;
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        pts.push({
+          x: mix(cx - w * 0.35, cx + w * 0.52, u),
+          y: mix(cy + yOff, cy - h * 0.5 + yOff, u),
+          glyph: CODE_GLYPHS[(s * 2 + 1) % CODE_GLYPHS.length]
+        });
+        pts.push({
+          x: mix(cx - w * 0.35, cx + w * 0.56, u),
+          y: mix(cy + yOff, cy + h * 0.5 + yOff, u),
+          glyph: CODE_GLYPHS[(s * 3 + 5) % CODE_GLYPHS.length]
+        });
+      }
+      return pts;
+    }
+
+    function buildFlowerPoints(bloom, sway, cx, cy, size, gridDiv) {
+      const layers = [
+        { count: 5, r0: 0.02, r1: 0.14, spread: 0.56, curl: 0.05, base: 0.20, depth: 4 },
+        { count: 6, r0: 0.09, r1: 0.25, spread: 0.54, curl: 0.14, base: 0.85, depth: 3 },
+        { count: 7, r0: 0.16, r1: 0.36, spread: 0.50, curl: 0.24, base: 1.50, depth: 2 },
+        { count: 8, r0: 0.23, r1: 0.46, spread: 0.46, curl: 0.34, base: 2.15, depth: 1 }
+      ];
+
+      const raw = [];
+      let idx = 0;
+
+      for (let l = 0; l < layers.length; l++) {
+        const layer = layers[l];
+        const lb = easeOutCubic(clamp01((bloom - l * 0.12) / 0.88));
+        const step = (Math.PI * 2) / layer.count;
+
+        for (let p = 0; p < layer.count; p++) {
+          const ang0 = layer.base + p * step + sway + l * 0.18;
+          for (let iu = 0; iu <= 14; iu++) {
+            const u = iu / 14;
+            const env = Math.pow(Math.sin(Math.PI * u), 0.62);
+            const r = mix(layer.r0, layer.r1, easeOutCubic(u)) * size * (0.35 + 0.65 * lb);
+            const halfW = step * layer.spread * env * (0.55 + 0.45 * lb);
+
+            for (let iv = -6; iv <= 6; iv++) {
+              const v = iv / 6;
+              const a = ang0 + v * halfW + Math.pow(u, 1.5) * layer.curl;
+              const rad = r * (1 - 0.14 * v * v);
+              const x = cx + Math.cos(a) * rad;
+              const y = cy + Math.sin(a) * rad * 0.92 - u * size * 0.03;
+              const edge = 1 - Math.abs(v);
+              const light = clamp01((0.18 + 0.72 * env * (0.55 + 0.45 * edge) + 0.14 * (1 - l / 4)) * (0.5 + 0.5 * lb));
+
+              raw.push({
+                x, y,
+                z: layer.depth * 20 + u * 8 - Math.abs(v) * 2,
+                ch: PHRASE[idx % PHRASE.length],
+                light,
+                seed: (idx * 73) % 1000
+              });
+              idx++;
+            }
+          }
+        }
+      }
+
+      raw.sort((a, b) => a.z - b.z);
+      const cell = Math.max(7, Math.floor(size / gridDiv));
+      const seen = new Set();
+      const pts = [];
+
+      for (let i = 0; i < raw.length; i++) {
+        const p = raw[i];
+        const gx = Math.round(p.x / cell);
+        const gy = Math.round(p.y / cell);
+        const key = gx + "_" + gy;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pts.push({ x: gx * cell, y: gy * cell, ch: p.ch, light: p.light, seed: p.seed });
+      }
+      return { pts, cell };
+    }
+
+    function render(now) {
+      try {
+        const t = ((now - t0) / 1000) % CYCLE;
+        const bloom = clamp01(0.25 + (t / 4.0) * 0.75);
+        const sway = Math.sin(t * 0.35) * 0.12;
+
+        ctx.fillStyle = "#050507";
+        ctx.fillRect(0, 0, W, H);
+
+        const availH = Math.max(220, H - 125);
+        const isPortrait = H > W;
+        const size = Math.min(W * (isPortrait ? 0.96 : 0.90), availH * 0.94);
+        const cx = W * 0.5;
+        const cy = availH * 0.52;
+
+        const { pts, cell } = buildFlowerPoints(bloom, sway, cx, cy, size, isPortrait ? 52 : 76);
+        const fontSize = Math.max(8, Math.floor(cell * 1.08));
+        ctx.font = `700 ${fontSize}px "Consolas", "DejaVu Sans Mono", monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        const rawMorph = t > MORPH_START ? clamp01((t - MORPH_START) / (MORPH_END - MORPH_START)) : 0;
+        const heartScale = size * 0.0235;
+
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const delay = (p.seed / 1000) * 0.25;
+          const m = t > MORPH_START ? easeInOutCubic((rawMorph - delay) / Math.max(0.001, 1 - delay)) : 0;
+          const target = heartPoint(i, pts.length, cx, cy, heartScale);
+          ctx.fillStyle = roseColor(mix(p.light, target.light, m));
+          ctx.fillText(p.ch, mix(p.x, target.x, m), mix(p.y, target.y, m));
+        }
+
+        const letterProg = easeOutCubic(clamp01((rawMorph - 0.3) / 0.65));
+        if (letterProg > 0.01) {
+          const kPts = buildCodeLetterKPoints(cx, cy, size);
+          const kFont = Math.max(10, Math.floor(size * 0.032));
+          const tick = Math.floor(now / 140);
+
+          ctx.save();
+          ctx.font = `700 ${kFont}px "Consolas", "DejaVu Sans Mono", monospace`;
+          for (let i = 0; i < kPts.length; i++) {
+            const kp = kPts[i];
+            const localP = clamp01((letterProg * 1.35) - (i / Math.max(1, kPts.length)) * 0.35);
+            if (localP <= 0) continue;
+
+            const glyph = localP < 0.85
+              ? CODE_GLYPHS[(i + tick) % CODE_GLYPHS.length]
+              : kp.glyph;
+
+            const startX = cx + Math.cos(i * 1.7) * size * 0.28;
+            const startY = cy + Math.sin(i * 2.3) * size * 0.28;
+            ctx.globalAlpha = localP;
+            ctx.fillStyle = localP > 0.75 ? "#fff2f8" : roseColor(0.85);
+            ctx.fillText(glyph, mix(startX, kp.x, localP), mix(startY, kp.y, localP));
+          }
+          ctx.restore();
+        }
+
+        glowCtx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
+        glowCtx.drawImage(canvas, 0, 0, glowCanvas.width, glowCanvas.height);
+
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.28;
+        ctx.drawImage(glowCanvas, 0, 0, W, H);
+        ctx.restore();
+
+        errBox.textContent = "";
+      } catch (e) {
+        errBox.textContent = "Ошибка: " + (e && e.message ? e.message : String(e));
+      }
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
